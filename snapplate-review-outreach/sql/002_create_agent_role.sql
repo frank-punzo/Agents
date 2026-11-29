@@ -1,15 +1,19 @@
 -- Create least-privilege PostgreSQL role for the 24-hour bastion review-nudge agent.
 -- Pass the password via psql variable so it is never hardcoded in files:
---   psql -v ON_ERROR_STOP=1 -v agent_password="'<STRONG_RANDOM_PASSWORD>'" -f 002_create_agent_role.sql
+--   psql -v ON_ERROR_STOP=1 -v agent_password="$AGENT_PW" -f sql/002_create_agent_role.sql
 
 BEGIN;
 
+SELECT set_config('app.agent_password', :'agent_password', true);
+
 DO $$
+DECLARE
+    pw TEXT := current_setting('app.agent_password');
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'review_nudge_agent') THEN
-        EXECUTE format('CREATE ROLE review_nudge_agent LOGIN PASSWORD %L', :'agent_password');
+        EXECUTE format('CREATE ROLE review_nudge_agent LOGIN PASSWORD %L', pw);
     ELSE
-        EXECUTE format('ALTER ROLE review_nudge_agent WITH LOGIN PASSWORD %L', :'agent_password');
+        EXECUTE format('ALTER ROLE review_nudge_agent WITH LOGIN PASSWORD %L', pw);
     END IF;
 END
 $$;

@@ -87,6 +87,7 @@ def test_find_eligible_customers_builds_24h_and_30d_filters(tmp_path: Path) -> N
 
     sql, params = conn.executed[0]
     assert "FROM food_entries" in sql
+    assert "SELECT food_entry_customer_id AS customer_id" in sql
     assert "created_at >= NOW() - make_interval(hours => %s)" in sql
     assert "lifetime_activity" in sql
     assert "s.state = 'idle'" in sql

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
@@ -72,20 +73,7 @@ def _parse_customer_ids(raw: str | None) -> tuple[int, ...]:
     return tuple(sorted(set(result)))
 
 
-def fetch_secret_password(secret_id: str, region: str) -> str:
-    """Fetch a database password from AWS Secrets Manager.
-
-    Supports both plaintext secret strings and JSON secrets containing
-    a `password` or `db_password` key.
-    """
-    import boto3
-
-    client = boto3.client("secretsmanager", region_name=region)
-    response = client.get_secret_value(SecretId=secret_id)
-    secret_str = response.get("SecretString")
-    if not secret_str:
-        raise ValueError(f"Secret {secret_id!r} does not contain a SecretString.")
-
+def _extract_password_from_secret_string(secret_str: str, secret_id: str) -> str:
     try:
         parsed = json.loads(secret_str)
     except json.JSONDecodeError:
@@ -101,6 +89,54 @@ def fetch_secret_password(secret_id: str, region: str) -> str:
     return str(parsed)
 
 
+def fetch_secret_password(secret_id: str, region: str) -> str:
+    """Fetch a database password from AWS Secrets Manager.
+
+    Uses `boto3` when installed and automatically falls back to the `aws` CLI
+    on minimal Linux bastions without third-party Python packages.
+    """
+    try:
+        import boto3  # type: ignore[import-not-found]
+    except ImportError:
+        result = subprocess.run(
+            [
+                "aws",
+                "secretsmanager",
+                "get-secret-value",
+                "--region",
+                region,
+                "--secret-id",
+                secret_id,
+                "--query",
+                "SecretString",
+                "--output",
+                "text",
+                "--cli-connect-timeout",
+                "10",
+                "--cli-read-timeout",
+                "10",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"Failed to fetch secret {secret_id!r} via aws CLI: {result.stderr.strip()}"
+            )
+        secret_str = result.stdout.strip()
+        if not secret_str or secret_str == "None":
+            raise ValueError(f"Secret {secret_id!r} does not contain a SecretString.")
+        return _extract_password_from_secret_string(secret_str, secret_id)
+
+    client = boto3.client("secretsmanager", region_name=region)
+    response = client.get_secret_value(SecretId=secret_id)
+    secret_str = response.get("SecretString")
+    if not secret_str:
+        raise ValueError(f"Secret {secret_id!r} does not contain a SecretString.")
+    return _extract_password_from_secret_string(secret_str, secret_id)
+
+
 @dataclass(frozen=True)
 class AgentConfig:
     """Typed runtime configuration for the SnapPlate review nudge agent."""
@@ -111,9 +147,12 @@ class AgentConfig:
     pg_user: str
     pg_password: str | None
     pg_sslmode: str
+    db_driver: str
+    psql_bin: str
     db_password_secret_id: str | None
     aws_region: str
     food_entries_table: str
+    food_entries_customer_id_col: str
     food_entries_timestamp_col: str
     lookback_hours: int
     cooldown_days: int
@@ -146,6 +185,10 @@ class AgentConfig:
         if not pg_password and not db_password_secret_id:
             raise ValueError("Either PGPASSWORD or DB_PASSWORD_SECRET_ID must be set.")
 
+        db_driver = merged.get("DB_DRIVER", "auto").strip().lower() or "auto"
+        if db_driver not in ("auto", "psql", "psycopg"):
+            raise ValueError(f"DB_DRIVER must be auto, psql, or psycopg; got {db_driver!r}")
+
         return cls(
             pg_host=pg_host,
             pg_port=_parse_int(merged, "PGPORT", 5432, minimum=1),
@@ -153,11 +196,17 @@ class AgentConfig:
             pg_user=pg_user,
             pg_password=pg_password,
             pg_sslmode=merged.get("PGSSLMODE", "require").strip() or "require",
+            db_driver=db_driver,
+            psql_bin=merged.get("PSQL_BIN", "psql").strip() or "psql",
             db_password_secret_id=db_password_secret_id,
             aws_region=merged.get("AWS_REGION", "us-east-1").strip() or "us-east-1",
             food_entries_table=validate_sql_identifier(
                 merged.get("FOOD_ENTRIES_TABLE", "food_entries"),
                 "FOOD_ENTRIES_TABLE",
+            ),
+            food_entries_customer_id_col=validate_sql_identifier(
+                merged.get("FOOD_ENTRIES_CUSTOMER_ID_COL", "food_entry_customer_id"),
+                "FOOD_ENTRIES_CUSTOMER_ID_COL",
             ),
             food_entries_timestamp_col=validate_sql_identifier(
                 merged.get("FOOD_ENTRIES_TIMESTAMP_COL", "created_at"),
