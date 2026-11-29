@@ -20,19 +20,28 @@ class StatusSummary:
 
 
 def connect_postgres(config: AgentConfig) -> Any:
-    """Open a psycopg3 PostgreSQL connection using AgentConfig."""
-    import psycopg
+    """Open a PostgreSQL connection using psycopg when available, else system `psql`."""
+    if config.db_driver != "psql":
+        try:
+            import psycopg  # type: ignore[import-not-found]
+        except ImportError:
+            if config.db_driver == "psycopg":
+                raise
+        else:
+            password = config.resolve_db_password()
+            return psycopg.connect(
+                host=config.pg_host,
+                port=config.pg_port,
+                dbname=config.pg_database,
+                user=config.pg_user,
+                password=password,
+                sslmode=config.pg_sslmode,
+                connect_timeout=10,
+            )
 
-    password = config.resolve_db_password()
-    return psycopg.connect(
-        host=config.pg_host,
-        port=config.pg_port,
-        dbname=config.pg_database,
-        user=config.pg_user,
-        password=password,
-        sslmode=config.pg_sslmode,
-        connect_timeout=10,
-    )
+    from review_nudge.psql_adapter import PsqlConnection
+
+    return PsqlConnection(config)
 
 
 class ReviewNudgeRepository:
@@ -90,6 +99,9 @@ class ReviewNudgeRepository:
     ) -> list[int]:
         """Find customer IDs who logged food recently and pass all cooldown/review rules."""
         table = validate_sql_identifier(config.food_entries_table, "food_entries_table")
+        cust_col = validate_sql_identifier(
+            config.food_entries_customer_id_col, "food_entries_customer_id_col"
+        )
         ts_col = validate_sql_identifier(
             config.food_entries_timestamp_col, "food_entries_timestamp_col"
         )
@@ -101,10 +113,10 @@ class ReviewNudgeRepository:
         if config.min_lifetime_entries > 1:
             lifetime_cte = f""",
             lifetime_activity AS (
-                SELECT fe.customer_id
+                SELECT fe.{cust_col} AS customer_id
                 FROM {table} fe
-                WHERE fe.customer_id IN (SELECT customer_id FROM recent_activity)
-                GROUP BY fe.customer_id
+                WHERE fe.{cust_col} IN (SELECT customer_id FROM recent_activity)
+                GROUP BY fe.{cust_col}
                 HAVING COUNT(*) >= %s
             )"""
             lifetime_join = "INNER JOIN lifetime_activity la ON la.customer_id = c.customer_id"
@@ -120,10 +132,10 @@ class ReviewNudgeRepository:
 
         query = f"""
             WITH recent_activity AS (
-                SELECT customer_id
+                SELECT {cust_col} AS customer_id
                 FROM {table}
                 WHERE {ts_col} >= NOW() - make_interval(hours => %s)
-                GROUP BY customer_id
+                GROUP BY {cust_col}
                 HAVING COUNT(*) >= %s
             ){lifetime_cte}
             SELECT c.customer_id

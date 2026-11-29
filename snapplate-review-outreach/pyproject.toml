@@ -6,13 +6,14 @@ build-backend = "setuptools.build_meta"
 name = "snapplate-review-nudge"
 version = "0.1.0"
 description = "Scheduled 24-hour agent that flags active SnapPlate food loggers for a gentle in-app review nudge."
-requires-python = ">=3.11"
-dependencies = [
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+psycopg = [
     "psycopg[binary]>=3.2.0",
     "boto3>=1.35.0",
 ]
-
-[project.optional-dependencies]
 dev = [
     "pytest>=8.0.0",
 ]

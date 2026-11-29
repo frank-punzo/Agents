@@ -9,7 +9,7 @@ User=snapplate-agent
 Group=snapplate-agent
 WorkingDirectory=/opt/snapplate-review-nudge
 EnvironmentFile=/etc/snapplate-review-nudge/agent.env
-ExecStart=/opt/snapplate-review-nudge/.venv/bin/review-nudge run
+ExecStart=/usr/local/bin/review-nudge run
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=snapplate-review-nudge
@@ -19,7 +19,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/run/lock
+ReadWritePaths=/var/lib/snapplate-review-nudge
 
 [Install]
 WantedBy=multi-user.target
