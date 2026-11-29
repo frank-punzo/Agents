@@ -1,0 +1,12 @@
+[Unit]
+Description=Run SnapPlate In-App Review Nudge Agent every 24 hours
+
+[Timer]
+# Runs daily at 14:00 UTC (~10:00 AM EDT / 9:00 AM EST)
+OnCalendar=*-*-* 14:00:00 UTC
+RandomizedDelaySec=5m
+Persistent=true
+Unit=snapplate-review-nudge.service
+
+[Install]
+WantedBy=timers.target

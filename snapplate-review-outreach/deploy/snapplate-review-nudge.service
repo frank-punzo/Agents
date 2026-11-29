@@ -1,0 +1,25 @@
+[Unit]
+Description=SnapPlate 24-hour In-App Review Nudge Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=snapplate-agent
+Group=snapplate-agent
+WorkingDirectory=/opt/snapplate-review-nudge
+EnvironmentFile=/etc/snapplate-review-nudge/agent.env
+ExecStart=/opt/snapplate-review-nudge/.venv/bin/review-nudge run
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=snapplate-review-nudge
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/run/lock
+
+[Install]
+WantedBy=multi-user.target
